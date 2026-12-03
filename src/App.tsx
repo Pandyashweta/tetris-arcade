@@ -111,31 +111,51 @@ export default function App() {
       return () => audio.dispose();
     }
 
-    let logicalW = 320;
-    let logicalH = 640;
+    let logicalW = 0;
+    let logicalH = 0;
+    let currentDpr = 0;
+    let resizeRafId = 0;
 
     const resizeCanvas = () => {
       const rect = container.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
       const maxH = Math.max(240, Math.floor(rect.height - 6));
       const maxW = Math.max(120, Math.floor(rect.width - 6));
       const cell = Math.floor(Math.min(maxW / 10, maxH / 20));
-      logicalW = Math.max(180, cell * 10);
-      logicalH = logicalW * 2;
+      const nextW = Math.max(180, cell * 10);
+      const nextH = nextW * 2;
+      const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.round(logicalW * dpr);
-      canvas.height = Math.round(logicalH * dpr);
+      if (nextW === logicalW && nextH === logicalH && nextDpr === currentDpr) {
+        return;
+      }
+
+      logicalW = nextW;
+      logicalH = nextH;
+      currentDpr = nextDpr;
+
+      canvas.width = Math.round(logicalW * currentDpr);
+      canvas.height = Math.round(logicalH * currentDpr);
       canvas.style.width = `${logicalW}px`;
       canvas.style.height = `${logicalH}px`;
 
       const ctx = canvas.getContext('2d');
       if (ctx) {
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.setTransform(currentDpr, 0, 0, currentDpr, 0, 0);
       }
     };
 
+    const scheduleResize = () => {
+      if (resizeRafId) window.cancelAnimationFrame(resizeRafId);
+      resizeRafId = window.requestAnimationFrame(() => {
+        resizeRafId = 0;
+        resizeCanvas();
+      });
+    };
+
     resizeCanvas();
-    const observer = new ResizeObserver(resizeCanvas);
+    const observer = new ResizeObserver(scheduleResize);
     observer.observe(container);
 
     let rafId = 0;
@@ -147,7 +167,7 @@ export default function App() {
 
       engine.update(dt);
       const ctx = canvas.getContext('2d');
-      if (ctx) {
+      if (ctx && logicalW > 0 && logicalH > 0) {
         renderBoardCanvas(ctx, engine, logicalW, logicalH, renderOptionsRef.current);
       }
       rafId = window.requestAnimationFrame(frame);
@@ -157,6 +177,7 @@ export default function App() {
 
     return () => {
       window.cancelAnimationFrame(rafId);
+      if (resizeRafId) window.cancelAnimationFrame(resizeRafId);
       observer.disconnect();
       audio.dispose();
       engineRef.current = null;
@@ -433,7 +454,7 @@ export default function App() {
         {/* CENTER COLUMN: Dominant 10x20 Playfield */}
         <div
           ref={boardContainerRef}
-          className="relative flex min-h-0 flex-1 items-center justify-center"
+          className="relative flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden"
         >
           <div className="relative rounded-[4px] border border-neutral-700 bg-[#050505] p-[2px]">
             <canvas
